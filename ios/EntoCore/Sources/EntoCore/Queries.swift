@@ -182,6 +182,7 @@ public extension InventoryData {
         public var date: Date
         public var quantity: Double
         public var id: Date { date }
+        public init(date: Date, quantity: Double) { self.date = date; self.quantity = quantity }
     }
 
     struct ItemHistory: Sendable {
