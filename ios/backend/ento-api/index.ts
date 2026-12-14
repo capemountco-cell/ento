@@ -15,6 +15,9 @@ const KINDS = ["item", "folder", "list", "tag", "field", "txn", "workflow", "ale
 const MAX_PUSH = 500;
 const MAX_PAYLOAD = 200_000;
 const PAGE = 1000;
+const WAIT_MS = 25_000;
+const WAIT_STEP_MS = 1_000;
+const PAIR_MS = 5 * 60_000;
 
 class HttpError extends Error {
   constructor(public status: number, public code: string, message: string) {
@@ -49,19 +52,36 @@ function check<T>(result: { data: T; error: { message: string } | null }): T {
   return result.data;
 }
 
-type Member = { id: string; team_id: string; name: string; role: string; removed: boolean; secret_hash: string };
+// `id` is the person's identity: for an extra device linked by QR it is the id of the member it belongs to.
+// `device_row` is always this device's own row.
+type Member = {
+  id: string; team_id: string; name: string; role: string; removed: boolean; secret_hash: string;
+  linked_to?: string | null; device_row?: string;
+};
+const MEMBER_COLUMNS = "id, team_id, name, role, removed, secret_hash, linked_to";
+
+/** Makes an extra device act as the member it is linked to. */
+async function resolve(row: Member): Promise<Member> {
+  row.device_row = row.id;
+  if (!row.linked_to) return row;
+  const primary = check(
+    await supabase.from("ento_members").select(MEMBER_COLUMNS).eq("id", row.linked_to).maybeSingle(),
+  ) as Member | null;
+  if (!primary || primary.removed) throw new HttpError(403, "removed", "You were removed from this inventory");
+  return { ...row, id: primary.id, name: primary.name, role: primary.role };
+}
 
 async function authenticate(body: Record<string, unknown>): Promise<Member> {
   const teamId = str(body.teamId, "teamId", 36, 36);
   const deviceId = str(body.deviceId, "deviceId", 16, 64);
   const secret = str(body.secret, "secret", 16, 128);
   const member = check(
-    await supabase.from("ento_members").select("id, team_id, name, role, removed, secret_hash")
+    await supabase.from("ento_members").select(MEMBER_COLUMNS)
       .eq("team_id", teamId).eq("device_id", deviceId).maybeSingle(),
   ) as Member | null;
   if (!member || member.secret_hash !== (await sha256(secret))) throw new HttpError(401, "unauthorized", "Unknown device");
   if (member.removed) throw new HttpError(403, "removed", "You were removed from this inventory");
-  return member;
+  return resolve(member);
 }
 
 async function teamInfo(member: Member) {
@@ -69,7 +89,7 @@ async function teamInfo(member: Member) {
     { id: string; name: string; code: string };
   const members = check(
     await supabase.from("ento_members").select("id, name, role, joined_at, removed").eq("team_id", member.team_id)
-      .order("joined_at"),
+      .is("linked_to", null).order("joined_at"),
   ) as { id: string; name: string; role: string; joined_at: string; removed: boolean }[];
   return {
     team: { id: team.id, name: team.name, code: RANK[member.role] >= RANK.admin ? team.code : "" },
@@ -94,7 +114,7 @@ async function createTeam(body: Record<string, unknown>) {
   const member = check(
     await supabase.from("ento_members")
       .insert({ team_id: team.id, device_id: deviceId, secret_hash: await sha256(secret), name, role: "owner" })
-      .select("id, team_id, name, role, removed, secret_hash").single(),
+      .select(MEMBER_COLUMNS).single(),
   ) as Member;
   return teamInfo(member);
 }
@@ -108,18 +128,18 @@ async function joinTeam(body: Record<string, unknown>) {
   if (!team) throw new HttpError(404, "not_found", "No inventory uses that code");
   const hash = await sha256(secret);
   const existing = check(
-    await supabase.from("ento_members").select("id, team_id, name, role, removed, secret_hash")
+    await supabase.from("ento_members").select(MEMBER_COLUMNS)
       .eq("team_id", team.id).eq("device_id", deviceId).maybeSingle(),
   ) as Member | null;
   if (existing) {
     if (existing.secret_hash !== hash) throw new HttpError(401, "unauthorized", "Unknown device");
     if (existing.removed) throw new HttpError(403, "removed", "You were removed from this inventory");
-    return teamInfo(existing);
+    return teamInfo(await resolve(existing));
   }
   const member = check(
     await supabase.from("ento_members")
       .insert({ team_id: team.id, device_id: deviceId, secret_hash: hash, name, role: "member" })
-      .select("id, team_id, name, role, removed, secret_hash").single(),
+      .select(MEMBER_COLUMNS).single(),
   ) as Member;
   return teamInfo(member);
 }
@@ -157,7 +177,9 @@ async function sync(member: Member, body: Record<string, unknown>) {
     patch.name = name;
     member.name = name;
   }
-  await supabase.from("ento_members").update(patch).eq("id", member.id);
+  const seen = { last_seen: patch.last_seen };
+  await supabase.from("ento_members").update(seen).eq("id", member.device_row ?? member.id);
+  if (patch.name) await supabase.from("ento_members").update({ name: patch.name }).eq("id", member.id);
 
   return {
     records: rows.map((r) => ({ kind: r.kind, id: r.id, payload: r.payload, updatedAt: Number(r.updated_at), deleted: r.deleted })),
@@ -171,8 +193,8 @@ async function sync(member: Member, body: Record<string, unknown>) {
 async function target(member: Member, body: Record<string, unknown>) {
   const memberId = str(body.memberId, "memberId", 36, 36);
   const other = check(
-    await supabase.from("ento_members").select("id, team_id, name, role, removed, secret_hash")
-      .eq("team_id", member.team_id).eq("id", memberId).maybeSingle(),
+    await supabase.from("ento_members").select(MEMBER_COLUMNS)
+      .eq("team_id", member.team_id).eq("id", memberId).is("linked_to", null).maybeSingle(),
   ) as Member | null;
   if (!other) throw new HttpError(404, "not_found", "No such member");
   return other;
@@ -180,7 +202,8 @@ async function target(member: Member, body: Record<string, unknown>) {
 
 async function ownerCount(teamId: string) {
   const owners = check(
-    await supabase.from("ento_members").select("id").eq("team_id", teamId).eq("role", "owner").eq("removed", false),
+    await supabase.from("ento_members").select("id").eq("team_id", teamId).eq("role", "owner").eq("removed", false)
+      .is("linked_to", null),
   ) as { id: string }[];
   return owners.length;
 }
@@ -214,8 +237,14 @@ async function removeMember(member: Member, body: Record<string, unknown>) {
 
 async function leave(member: Member) {
   const active = check(
-    await supabase.from("ento_members").select("id").eq("team_id", member.team_id).eq("removed", false),
+    await supabase.from("ento_members").select("id").eq("team_id", member.team_id).eq("removed", false)
+      .is("linked_to", null),
   ) as { id: string }[];
+  if (member.device_row && member.device_row !== member.id) {
+    // An extra device only unlinks itself; the member stays in the inventory.
+    check(await supabase.from("ento_members").delete().eq("id", member.device_row));
+    return { left: true };
+  }
   if (member.role === "owner" && active.length > 1 && (await ownerCount(member.team_id)) <= 1) {
     throw new HttpError(409, "last_owner", "Make someone else an owner before leaving");
   }
@@ -230,6 +259,87 @@ async function updateTeam(member: Member, body: Record<string, unknown>) {
   if (body.newCode === true) patch.code = newCode();
   if (Object.keys(patch).length > 0) check(await supabase.from("ento_teams").update(patch).eq("id", member.team_id));
   return teamInfo(member);
+}
+
+/** Holds the request open until another device writes, so changes show up within a second or two. */
+async function wait(member: Member, body: Record<string, unknown>) {
+  const cursor = Number.isFinite(Number(body.cursor)) ? Math.max(0, Math.floor(Number(body.cursor))) : 0;
+  const deadline = Date.now() + WAIT_MS;
+  while (true) {
+    const rows = check(
+      await supabase.from("ento_records").select("seq").eq("team_id", member.team_id).gt("seq", cursor).limit(1),
+    ) as { seq: number }[];
+    if (rows.length > 0) return { changed: true };
+    if (Date.now() >= deadline) return { changed: false };
+    await new Promise((r) => setTimeout(r, WAIT_STEP_MS));
+  }
+}
+
+function randomToken() {
+  return Array.from(crypto.getRandomValues(new Uint8Array(24))).map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+/** A new device asks to be linked; it shows the returned id and token as a QR code. */
+async function pairStart(body: Record<string, unknown>) {
+  const deviceId = str(body.deviceId, "deviceId", 16, 64);
+  const secret = str(body.secret, "secret", 16, 128);
+  const deviceName = str(body.deviceName ?? "New device", "deviceName", 1, 40);
+  await supabase.from("ento_pairings").delete().lt("expires_at", new Date().toISOString());
+  const token = randomToken();
+  const row = check(
+    await supabase.from("ento_pairings").insert({
+      token_hash: await sha256(token), device_id: deviceId, secret_hash: await sha256(secret), device_name: deviceName,
+      expires_at: new Date(Date.now() + PAIR_MS).toISOString(),
+    }).select("id").single(),
+  ) as { id: string };
+  return { pairingId: row.id, token, expiresIn: Math.floor(PAIR_MS / 1000) };
+}
+
+type Pairing = { id: string; token_hash: string; device_id: string; secret_hash: string; device_name: string; team_id: string | null; expires_at: string };
+
+/** The new device polls this; once approved it receives the inventory it now belongs to. */
+async function pairStatus(body: Record<string, unknown>) {
+  const pairingId = str(body.pairingId, "pairingId", 36, 36);
+  const deviceId = str(body.deviceId, "deviceId", 16, 64);
+  const secret = str(body.secret, "secret", 16, 128);
+  const pairing = check(await supabase.from("ento_pairings").select("*").eq("id", pairingId).maybeSingle()) as Pairing | null;
+  if (!pairing || pairing.device_id !== deviceId || pairing.secret_hash !== (await sha256(secret))) {
+    return { status: "expired" };
+  }
+  if (!pairing.team_id) {
+    return { status: new Date(pairing.expires_at).getTime() < Date.now() ? "expired" : "pending" };
+  }
+  const row = check(
+    await supabase.from("ento_members").select(MEMBER_COLUMNS).eq("team_id", pairing.team_id).eq("device_id", deviceId)
+      .maybeSingle(),
+  ) as Member | null;
+  if (!row) return { status: "expired" };
+  await supabase.from("ento_pairings").delete().eq("id", pairing.id);
+  return { status: "linked", ...(await teamInfo(await resolve(row))) };
+}
+
+/** A signed-in device scanned the QR: add the new device as another device of the same person. */
+async function pairApprove(member: Member, body: Record<string, unknown>) {
+  const pairingId = str(body.pairingId, "pairingId", 36, 36);
+  const token = str(body.token, "token", 16, 128);
+  const pairing = check(await supabase.from("ento_pairings").select("*").eq("id", pairingId).maybeSingle()) as Pairing | null;
+  if (!pairing || pairing.token_hash !== (await sha256(token)) || pairing.team_id ||
+      new Date(pairing.expires_at).getTime() < Date.now()) {
+    throw new HttpError(410, "expired", "That code has expired. Show a new one on the other device.");
+  }
+  const existing = check(
+    await supabase.from("ento_members").select("id, linked_to").eq("team_id", member.team_id)
+      .eq("device_id", pairing.device_id).maybeSingle(),
+  ) as { id: string; linked_to: string | null } | null;
+  if (existing && (existing.id === member.id || existing.id === member.device_row)) throw new HttpError(400, "bad_request", "That is this device");
+  if (existing && existing.linked_to !== member.id) {
+    throw new HttpError(409, "conflict", "That device already belongs to someone in this inventory");
+  }
+  const values = { secret_hash: pairing.secret_hash, name: member.name, role: member.role, removed: false, linked_to: member.id };
+  if (existing) check(await supabase.from("ento_members").update(values).eq("id", existing.id));
+  else check(await supabase.from("ento_members").insert({ team_id: member.team_id, device_id: pairing.device_id, ...values }));
+  check(await supabase.from("ento_pairings").update({ team_id: member.team_id }).eq("id", pairing.id));
+  return { linked: true, deviceName: pairing.device_name };
 }
 
 function photoPath(member: Member, body: Record<string, unknown>) {
@@ -262,10 +372,14 @@ Deno.serve(async (req) => {
     switch (body.action) {
       case "create_team": return json(await createTeam(body));
       case "join_team": return json(await joinTeam(body));
+      case "pair_start": return json(await pairStart(body));
+      case "pair_status": return json(await pairStatus(body));
     }
     const member = await authenticate(body);
     switch (body.action) {
       case "sync": return json(await sync(member, body));
+      case "wait": return json(await wait(member, body));
+      case "pair_approve": return json(await pairApprove(member, body));
       case "set_role": return json(await setRole(member, body));
       case "remove_member": return json(await removeMember(member, body));
       case "leave": return json(await leave(member));

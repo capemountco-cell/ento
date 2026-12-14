@@ -80,3 +80,19 @@ values ('ento-photos', 'ento-photos', false, 6291456, array['image/jpeg'])
 on conflict (id) do nothing;
 
 revoke all on sequence public.ento_record_seq from anon, authenticated;
+
+-- Migration `ento_device_linking`: extra devices of one person (linked by QR) and the short-lived pairing requests.
+alter table public.ento_members
+  add column if not exists linked_to uuid references public.ento_members(id) on delete cascade;
+
+create table if not exists public.ento_pairings (
+  id uuid primary key default gen_random_uuid(),
+  token_hash text not null,
+  device_id text not null,
+  secret_hash text not null,
+  device_name text not null,
+  team_id uuid references public.ento_teams(id) on delete cascade,
+  created_at timestamptz not null default now(),
+  expires_at timestamptz not null
+);
+alter table public.ento_pairings enable row level security;

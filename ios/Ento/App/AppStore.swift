@@ -17,6 +17,34 @@ struct Profile: Codable {
     var pendingUploads: [String] = []
     var notifiedAlerts: [String] = []
     var lastSync: Date?
+    /// True while a name typed on this device has not reached the server yet.
+    var nameChanged: Bool?
+}
+
+/// A request from this (new) device to be linked to an inventory, shown as a QR code.
+struct PairingOffer: Equatable {
+    var id: String
+    var token: String
+    var expires: Date
+    var deviceName: String
+
+    var payload: String {
+        var parts = URLComponents()
+        parts.scheme = "ento"
+        parts.host = "link"
+        parts.queryItems = [URLQueryItem(name: "p", value: id), URLQueryItem(name: "t", value: token),
+                            URLQueryItem(name: "n", value: deviceName)]
+        return parts.string ?? ""
+    }
+
+    /// Reads a scanned code; nil when it is not an Ento link code.
+    static func parse(_ scanned: String) -> (id: String, token: String, deviceName: String)? {
+        guard let parts = URLComponents(string: scanned.trimmingCharacters(in: .whitespacesAndNewlines)),
+              parts.scheme == "ento", parts.host == "link" else { return nil }
+        func value(_ name: String) -> String? { parts.queryItems?.first { $0.name == name }?.value }
+        guard let id = value("p"), let token = value("t"), !id.isEmpty, !token.isEmpty else { return nil }
+        return (id, token, value("n") ?? "New device")
+    }
 }
 
 enum SyncStatus: Equatable {
@@ -41,6 +69,8 @@ final class AppStore {
     @ObservationIgnored private var saveTask: Task<Void, Never>?
     @ObservationIgnored private var syncTask: Task<Void, Never>?
     @ObservationIgnored private var isSyncing = false
+    /// Set by the root view; live updates pause while the app is in the background.
+    @ObservationIgnored var isForeground = true
     @ObservationIgnored private var downloading: Set<String> = []
 
     nonisolated static var supportDirectory: URL {
@@ -139,7 +169,7 @@ final class AppStore {
     private func changed() {
         scheduleSave()
         refreshNotifications()
-        scheduleSync(after: 1.5)
+        scheduleSync(after: 0.6)
     }
 
     func scheduleSave() {
@@ -202,6 +232,7 @@ final class AppStore {
         profile.memberID = info.id
         profile.role = Role(rawValue: info.role) ?? .viewer
         members = list.map(\.member)
+        if profile.nameChanged != true, !info.name.isEmpty { profile.name = info.name }
         if previousID != info.id { data.reassignCreator(from: previousID, to: info.id) }
     }
 
@@ -246,11 +277,13 @@ final class AppStore {
                 var body = credentials
                 body["action"] = "sync"
                 body["cursor"] = data.cursor
-                body["name"] = profile.name
+                let sentName = profile.nameChanged == true ? profile.name : nil
+                if let sentName { body["name"] = sentName }
                 body["push"] = pending.map { r -> [String: Any] in
                     ["kind": r.kind, "id": r.id, "payload": r.payload, "updatedAt": r.updatedAt, "deleted": r.deleted]
                 }
                 let response: API.SyncResponse = try await API.call(body)
+                if sentName != nil, sentName == profile.name { profile.nameChanged = nil }
                 data.markPushed(pending)
                 data.merge(response.records)
                 data.cursor = max(data.cursor, response.cursor)
@@ -283,6 +316,85 @@ final class AppStore {
         } catch {
             syncStatus = .offline
         }
+    }
+
+    /// Keeps a request open with the server and syncs the moment another device
+    /// writes, so changes appear within a second or two. Runs for the app's lifetime.
+    func runLiveUpdates() async {
+        while !Task.isCancelled {
+            guard isForeground, isConnected, profile.syncEnabled else {
+                try? await Task.sleep(nanoseconds: 2_000_000_000)
+                continue
+            }
+            var body = credentials
+            body["action"] = "wait"
+            body["cursor"] = data.cursor
+            do {
+                let before = data.cursor
+                let response: API.WaitResponse = try await API.call(body, timeout: 45)
+                if response.changed {
+                    await sync()
+                    // If the pull did not get through, back off instead of asking again at once.
+                    if data.cursor == before { try? await Task.sleep(nanoseconds: 3_000_000_000) }
+                }
+            } catch {
+                try? await Task.sleep(nanoseconds: 5_000_000_000)
+            }
+        }
+    }
+
+    // MARK: Linking devices
+
+    static var deviceLabel: String {
+        #if targetEnvironment(macCatalyst)
+        return "Mac"
+        #else
+        return UIDevice.current.userInterfaceIdiom == .pad ? "iPad" : "iPhone"
+        #endif
+    }
+
+    /// On a new device: asks the server for a link code to show as a QR.
+    func startPairing() async throws -> PairingOffer {
+        let label = Self.deviceLabel
+        let response: API.PairStart = try await API.call([
+            "action": "pair_start", "deviceId": profile.deviceID, "secret": profile.secret, "deviceName": label,
+        ])
+        return PairingOffer(id: response.pairingId, token: response.token,
+                            expires: Date().addingTimeInterval(response.expiresIn), deviceName: label)
+    }
+
+    enum PairingState { case pending, expired, linked }
+
+    /// On a new device: checks whether the code was scanned. When it was, this
+    /// device opens the same inventory as the same person.
+    func checkPairing(_ offer: PairingOffer) async throws -> PairingState {
+        let response: API.PairStatus = try await API.call([
+            "action": "pair_status", "pairingId": offer.id, "deviceId": profile.deviceID, "secret": profile.secret,
+        ])
+        guard response.status == "linked", let team = response.team, let info = response.me else {
+            return response.status == "pending" ? .pending : .expired
+        }
+        profile.name = info.name
+        profile.nameChanged = nil
+        profile.syncEnabled = true
+        profile.onboarded = true
+        data = InventoryData()
+        apply(team: team, me: info, members: response.members ?? [])
+        saveNow()
+        Notifier.shared.requestPermission()
+        await sync()
+        return .linked
+    }
+
+    /// On a signed-in device: links the device whose code was scanned. It signs
+    /// in as the same person with the same role. Returns that device's name.
+    func approvePairing(id: String, token: String) async throws -> String {
+        var body = credentials
+        body["action"] = "pair_approve"
+        body["pairingId"] = id
+        body["token"] = token
+        let response: API.PairApproved = try await API.call(body)
+        return response.deviceName
     }
 
     // MARK: Photos

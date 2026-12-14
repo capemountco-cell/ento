@@ -3,7 +3,7 @@ import EntoCore
 
 struct OnboardingView: View {
     @Environment(AppStore.self) private var store
-    enum Mode: String, CaseIterable { case create = "New Inventory", join = "Join a Team" }
+    enum Mode: String, CaseIterable { case create = "New Inventory", join = "Join a Team", link = "Link Device" }
 
     @State private var mode = Mode.create
     @State private var name = ""
@@ -40,11 +40,19 @@ struct OnboardingView: View {
                 }
                 .pickerStyle(.segmented)
 
+                if mode == .link {
+                    Text("Already use Ento on another device? Link this one to open the same inventory as you, with the same role.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                    LinkCodeView()
+                }
+
+                if mode != .link {
                 VStack(spacing: 12) {
                     field("Your name", text: $name, capitalization: .words)
                     if mode == .create {
                         field("Inventory name (e.g. Main Stockroom)", text: $inventoryName, capitalization: .words)
-                    } else {
+                    } else if mode == .join {
                         field("6-character join code", text: $code, capitalization: .characters)
                             .font(.body.monospaced())
                     }
@@ -64,7 +72,7 @@ struct OnboardingView: View {
                               : "Everything stays on this device. You can turn sync on later in Settings.")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
-                } else {
+                } else if mode == .join {
                     Text("Ask an owner or admin for the join code shown under Team in their app.")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
@@ -79,6 +87,7 @@ struct OnboardingView: View {
                 }
                 .buttonStyle(PrimaryButtonStyle())
                 .disabled(!canContinue)
+                }
             }
             .padding(.horizontal, 24)
             .padding(.bottom, 32)
@@ -107,6 +116,8 @@ struct OnboardingView: View {
         case .create:
             store.startNewInventory(name: trimmed, inventoryName: inventoryName.trimmingCharacters(in: .whitespaces),
                                     withSample: withSample, sync: sync)
+        case .link:
+            break
         case .join:
             working = true
             Task {

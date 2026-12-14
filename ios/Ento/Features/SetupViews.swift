@@ -289,6 +289,8 @@ struct TeamView: View {
                     .card(padding: 16)
                 }
 
+                if store.isConnected { LinkDeviceCard() }
+
                 ForEach(store.activeMembers) { member in
                     Button { if member.id != store.me.id && store.can.canManageTeam { selected = member } } label: {
                         HStack(spacing: 14) {
@@ -544,6 +546,7 @@ struct SettingsView: View {
         let trimmed = name.trimmingCharacters(in: .whitespaces)
         guard !trimmed.isEmpty, trimmed != store.profile.name else { return }
         store.profile.name = trimmed
+        store.profile.nameChanged = true
         store.saveNow()
         store.scheduleSync(after: 0.2)
     }

@@ -47,13 +47,18 @@ struct RootView: View {
         .animation(.snappy, value: store.banner)
         .onChange(of: scenePhase) { _, phase in
             switch phase {
-            case .active: store.scheduleSync(after: 0.3)
-            case .background: store.saveNow()
+            case .active:
+                store.isForeground = true
+                store.scheduleSync(after: 0.3)
+            case .background:
+                store.isForeground = false
+                store.saveNow()
             default: break
             }
         }
+        .task { await store.runLiveUpdates() }
         .task {
-            // Keep teammates' changes flowing in while the app is open.
+            // A slower safety net behind the live updates.
             while !Task.isCancelled {
                 try? await Task.sleep(nanoseconds: 30_000_000_000)
                 if scenePhase == .active { await store.sync() }

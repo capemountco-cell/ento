@@ -29,12 +29,18 @@ enum API {
     }
     struct URLResponseBody: Decodable { var url: String }
     struct LeftResponse: Decodable { var left: Bool }
+    struct WaitResponse: Decodable { var changed: Bool }
+    struct PairStart: Decodable { var pairingId: String; var token: String; var expiresIn: Double }
+    struct PairStatus: Decodable {
+        var status: String; var team: TeamInfo?; var me: Me?; var members: [MemberDTO]?
+    }
+    struct PairApproved: Decodable { var linked: Bool; var deviceName: String }
     private struct ErrorBody: Decodable { var error: String; var message: String? }
 
-    static func call<T: Decodable>(_ body: [String: Any], as type: T.Type = T.self) async throws -> T {
+    static func call<T: Decodable>(_ body: [String: Any], as type: T.Type = T.self, timeout: TimeInterval = 30) async throws -> T {
         var request = URLRequest(url: endpoint)
         request.httpMethod = "POST"
-        request.timeoutInterval = 30
+        request.timeoutInterval = timeout
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = try JSONSerialization.data(withJSONObject: body)
         let (data, response) = try await URLSession.shared.data(for: request)
