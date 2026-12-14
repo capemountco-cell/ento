@@ -197,12 +197,12 @@ final class AppStore {
 
     // MARK: Onboarding
 
-    func startNewInventory(name: String, inventoryName: String, withSample: Bool, sync: Bool) {
+    func startNewInventory(name: String, inventoryName: String, sample: SampleData.Kind?, sync: Bool) {
         profile.name = name
         profile.teamName = inventoryName.isEmpty ? "My Inventory" : inventoryName
         profile.syncEnabled = sync
         profile.onboarded = true
-        data = withSample ? SampleData.make(actor: me) : InventoryData()
+        data = sample.map { SampleData.make($0, actor: me) } ?? InventoryData()
         saveNow()
         Notifier.shared.requestPermission()
         refreshNotifications()

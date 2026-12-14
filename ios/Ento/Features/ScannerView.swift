@@ -122,20 +122,24 @@ struct ScannerSheet: View {
                     .ignoresSafeArea()
                 RoundedRectangle(cornerRadius: 22, style: .continuous)
                     .strokeBorder(.white.opacity(0.9), lineWidth: 3)
-                    .frame(width: 270, height: 180)
+                    .frame(maxWidth: 320)
+                    .frame(height: 210)
+                    .padding(.horizontal, 28)
+                    .padding(.bottom, 120)
                     .accessibilityHidden(true)
             }
-            VStack {
-                HStack {
-                    circleButton("xmark", label: "Close") { dismiss() }
-                    Spacer()
-                    Text(title).font(.headline).foregroundStyle(.white)
-                    Spacer()
-                    circleButton(torch ? "flashlight.on.fill" : "flashlight.off.fill", label: "Torch") { torch.toggle() }
-                        .opacity(unavailable ? 0 : 1)
+            VStack(spacing: 12) {
+                VStack(spacing: 4) {
+                    Text(title).font(.headline)
+                    if !unavailable {
+                        Text("Hold a barcode or QR code inside the frame").font(.subheadline).opacity(0.85)
+                    }
                 }
+                .foregroundStyle(.white)
                 .padding(.horizontal, 16)
-                .padding(.top, 8)
+                .padding(.vertical, 10)
+                .background(.black.opacity(0.45), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .padding(.top, 12)
                 Spacer()
                 HStack(spacing: 8) {
                     TextField("Enter code manually", text: $manual)
@@ -154,20 +158,32 @@ struct ScannerSheet: View {
                         .foregroundStyle(.white)
                         .disabled(manual.trimmingCharacters(in: .whitespaces).isEmpty)
                 }
-                .padding(16)
+                .padding(.horizontal, 16)
+                // Close and torch sit at the bottom, where the thumb already is.
+                HStack(spacing: 12) {
+                    barButton("Close", symbol: "xmark") { dismiss() }
+                    if !unavailable {
+                        barButton(torch ? "Torch On" : "Torch", symbol: torch ? "flashlight.on.fill" : "flashlight.off.fill") {
+                            torch.toggle()
+                        }
+                    }
+                }
+                .padding(.horizontal, 16)
+                .padding(.bottom, 12)
             }
         }
     }
 
-    private func circleButton(_ symbol: String, label: String, action: @escaping () -> Void) -> some View {
+    private func barButton(_ title: String, symbol: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Image(systemName: symbol)
-                .font(.body.weight(.semibold))
+            Label(title, systemImage: symbol)
+                .font(.headline)
                 .foregroundStyle(.white)
-                .frame(width: 44, height: 44)
-                .background(.black.opacity(0.45), in: Circle())
+                .frame(maxWidth: .infinity, minHeight: 54)
+                .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .environment(\.colorScheme, .dark)
+                .contentShape(Rectangle())
         }
-        .accessibilityLabel(label)
     }
 
     private func submitManual() {

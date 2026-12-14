@@ -38,20 +38,17 @@ struct ItemThumbnail: View {
     var size: CGFloat = 60
     var cornerRadius: CGFloat = Radius.thumb
 
-    private static let tints = ["4FB3E8", "5ED6A0", "6A28F0", "F5C542", "F58E6B", "2B5CF6", "22B8A7", "C084FC"]
-
     var body: some View {
         let _ = store.photoRevision
         Group {
             if let id = item.photoIDs.first, let image = PhotoStore.shared.image(id, thumbnail: true) {
                 Image(uiImage: image).resizable().scaledToFill()
             } else {
-                let tint = Color(hex: Self.tints[abs(stableHash(item.id)) % Self.tints.count])
                 ZStack {
-                    LinearGradient(colors: [tint.opacity(0.85), tint], startPoint: .top, endPoint: .bottom)
-                    Image(systemName: "shippingbox.fill")
-                        .font(.system(size: size * 0.38))
-                        .foregroundStyle(.white.opacity(0.9))
+                    Color.fieldFill
+                    Image(systemName: "shippingbox")
+                        .font(.system(size: size * 0.36))
+                        .foregroundStyle(.tertiary)
                 }
             }
         }
@@ -62,10 +59,6 @@ struct ItemThumbnail: View {
         }
         .accessibilityHidden(true)
     }
-
-    private func stableHash(_ text: String) -> Int {
-        text.unicodeScalars.reduce(5381) { ($0 &* 33) &+ Int($1.value) }
-    }
 }
 
 struct QuantityBadge: View {
@@ -75,10 +68,10 @@ struct QuantityBadge: View {
         Text(Fmt.number(quantity))
             .font(.subheadline.weight(.semibold))
             .monospacedDigit()
-            .foregroundStyle(level == .ok ? Color.primary : Color.white)
+            .foregroundStyle(level == .ok ? Color.primary : level.color)
             .padding(.horizontal, 10)
             .frame(minWidth: 36, minHeight: 28)
-            .background(level == .ok ? Color.fieldFill : level.color, in: Capsule())
+            .background(level == .ok ? Color.fieldFill : level.color.opacity(0.16), in: Capsule())
             .accessibilityLabel("\(Fmt.number(quantity)) in stock, \(level.title)")
     }
 }
@@ -122,7 +115,7 @@ struct ItemRow: View {
                     Rectangle().fill(Color(uiColor: .separator)).frame(width: 1, height: 14)
                     (Text(Fmt.number(shown)).foregroundStyle(.primary) + Text(" \(shown == 1 && item.unit.hasSuffix("s") ? String(item.unit.dropLast()) : item.unit)").foregroundStyle(.secondary))
                     if item.flagged {
-                        Image(systemName: "flag.fill").font(.caption).foregroundStyle(Color.warning)
+                        Image(systemName: "flag.fill").font(.caption).foregroundStyle(Color.caution)
                     }
                 }
                 .font(.subheadline)
@@ -139,17 +132,71 @@ struct ItemRow: View {
     }
 }
 
+/// A small icon. Neutral unless a status colour is passed in.
 struct IconTile: View {
     var symbol: String
-    var color: Color
+    var color: Color?
     var size: CGFloat = 28
     var body: some View {
         Image(systemName: symbol)
-            .font(.system(size: size * 0.5, weight: .bold))
-            .foregroundStyle(.white)
+            .font(.system(size: size * 0.5, weight: .semibold))
+            .foregroundStyle(color ?? Color.primary)
             .frame(width: size, height: size)
-            .background(color, in: RoundedRectangle(cornerRadius: size * 0.28, style: .continuous))
+            .background((color ?? Color.primary).opacity(color == nil ? 0.07 : 0.14),
+                        in: RoundedRectangle(cornerRadius: size * 0.28, style: .continuous))
             .accessibilityHidden(true)
+    }
+}
+
+/// Each person keeps one colour everywhere they appear, so their actions are easy to spot.
+enum MemberStyle {
+    private static let hues: [(light: UInt32, dark: UInt32)] = [
+        (0xB45309, 0xF2A65A), (0x0F766E, 0x4FD1C5), (0x7C3AED, 0xB794F4),
+        (0xBE185D, 0xF687B3), (0x4D7C0F, 0xA3D977), (0x9A3412, 0xF6AD7B),
+    ]
+
+    static func color(for id: String, isMe: Bool) -> Color {
+        if isMe { return .brandBlue }
+        let hash = id.unicodeScalars.reduce(5381) { ($0 &* 33) &+ Int($1.value) }
+        let pair = hues[abs(hash % hues.count)]
+        return Color(uiColor: UIColor { rgb($0.userInterfaceStyle == .dark ? pair.dark : pair.light) })
+    }
+
+    private static func rgb(_ value: UInt32) -> UIColor {
+        UIColor(red: CGFloat((value >> 16) & 0xFF) / 255, green: CGFloat((value >> 8) & 0xFF) / 255,
+                blue: CGFloat(value & 0xFF) / 255, alpha: 1)
+    }
+
+    static func initials(_ name: String) -> String {
+        let parts = name.split(separator: " ").prefix(2).compactMap(\.first)
+        return parts.isEmpty ? "?" : String(parts).uppercased()
+    }
+}
+
+struct MemberAvatar: View {
+    @Environment(AppStore.self) private var store
+    var id: String
+    var name: String
+    var size: CGFloat = 40
+    var body: some View {
+        Text(MemberStyle.initials(name))
+            .font(.system(size: size * 0.36, weight: .bold))
+            .foregroundStyle(Color(uiColor: .systemBackground))
+            .frame(width: size, height: size)
+            .background(MemberStyle.color(for: id, isMe: id == store.me.id), in: Circle())
+            .accessibilityHidden(true)
+    }
+}
+
+/// A person's name: bold and in their colour.
+struct MemberName: View {
+    @Environment(AppStore.self) private var store
+    var id: String
+    var name: String
+    var body: some View {
+        Text(name)
+            .fontWeight(.bold)
+            .foregroundStyle(MemberStyle.color(for: id, isMe: id == store.me.id))
     }
 }
 
@@ -159,10 +206,10 @@ struct CountPill: View {
         Text("\(count)")
             .font(.footnote.weight(.semibold))
             .monospacedDigit()
-            .foregroundStyle(Color.brandBlue)
+            .foregroundStyle(count == 0 ? Color.secondary : Color.primary)
             .padding(.horizontal, 8)
-            .frame(minWidth: 26, minHeight: 24)
-            .background(Color.brandBlue.opacity(0.12), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+            .frame(minWidth: 28, minHeight: 26)
+            .background(Color.fieldFill, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
     }
 }
 

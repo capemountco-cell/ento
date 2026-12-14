@@ -37,13 +37,7 @@ struct ListsView: View {
         }
         .screen()
         .refreshable { await store.sync() }
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                if store.can.canEdit {
-                    Button { editing = ListDraft(parentID: nil) } label: { Image(systemName: "plus") }.accessibilityLabel("New list")
-                }
-            }
-        }
+        .bottomAction("New List", isVisible: store.can.canEdit) { editing = ListDraft(parentID: nil) }
         .tint(.primary)
         .sheet(item: $editing) { ListEditor(draft: $0).tint(.brandBlue) }
     }
@@ -165,11 +159,9 @@ struct ListDetailView: View {
             .padding(.bottom, 24)
         }
         .screen()
+        .bottomAction("Add Items", isVisible: store.can.canEdit) { showPicker = true }
         .toolbar {
             ToolbarItemGroup(placement: .topBarTrailing) {
-                if store.can.canEdit {
-                    Button { showPicker = true } label: { Image(systemName: "plus") }.accessibilityLabel("Add items")
-                }
                 Menu {
                     if store.can.canEdit {
                         Button { startWorkflow(.pickList, list: list) } label: { Label("Create Pick List", systemImage: "checklist") }

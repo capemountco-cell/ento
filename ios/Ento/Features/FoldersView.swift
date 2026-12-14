@@ -51,13 +51,7 @@ struct FoldersView: View {
         }
         .screen()
         .refreshable { await store.sync() }
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                if store.can.canEdit {
-                    Button { editing = FolderDraft(parentID: nil) } label: { Image(systemName: "plus") }.accessibilityLabel("New folder")
-                }
-            }
-        }
+        .bottomAction("New Folder", isVisible: store.can.canEdit) { editing = FolderDraft(parentID: nil) }
         .tint(.primary)
         .sheet(item: $editing) { FolderEditor(draft: $0).tint(.brandBlue) }
     }
@@ -206,6 +200,7 @@ struct FolderDetailView: View {
             .padding(.bottom, 24)
         }
         .screen()
+        .bottomAction("Add Item Here", isVisible: store.can.canEdit) { showNewItem = true }
         .toolbar {
             ToolbarItemGroup(placement: .topBarTrailing) {
                 if store.can.canEdit {

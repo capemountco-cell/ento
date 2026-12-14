@@ -66,12 +66,9 @@ struct ItemsView: View {
                     Image(systemName: filter.isEmpty ? "line.3.horizontal.decrease" : "line.3.horizontal.decrease.circle.fill")
                 }
                 .accessibilityLabel("Filters")
-                if store.can.canEdit {
-                    Button { newItemCode = ""; showNewItem = true } label: { Image(systemName: "plus") }
-                        .accessibilityLabel("Add item")
-                }
             }
         }
+        .bottomAction("Add Item", isVisible: store.can.canEdit) { newItemCode = ""; showNewItem = true }
         .tint(.primary)
         .onAppear {
             guard !appliedPreset, let preset else { return }
@@ -167,8 +164,8 @@ struct FiltersSheet: View {
         NavigationStack {
             Form {
                 Section {
-                    toggle("Low Stock", symbol: "circle.bottomhalf.filled", color: .warning, isOn: $filter.lowStock)
-                    toggle("Out of Stock", symbol: "exclamationmark.circle.fill", color: .negative, isOn: $filter.outOfStock)
+                    toggle("Low Stock", symbol: "circle.bottomhalf.filled", color: .caution, isOn: $filter.lowStock)
+                    toggle("Out of Stock", symbol: "exclamationmark.circle.fill", color: .alarm, isOn: $filter.outOfStock)
                     toggle("Reminders", symbol: "bell.fill", color: .brandBlue, isOn: $filter.reminders)
                 }
                 Section {

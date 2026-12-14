@@ -29,12 +29,12 @@ struct LinkCodeView: View {
             .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Color.primary.opacity(0.08)))
 
             if let problem {
-                Text(problem).font(.footnote).foregroundStyle(Color.negative).multilineTextAlignment(.center)
+                Text(problem).font(.footnote).foregroundStyle(Color.alarm).multilineTextAlignment(.center)
                 Button("Try Again") { self.problem = nil; offer = nil }
                     .frame(minHeight: 44)
             } else {
                 HStack(spacing: 8) {
-                    Circle().fill(Color.positive).frame(width: 8, height: 8)
+                    Circle().fill(Color.gain).frame(width: 8, height: 8)
                     Text("Waiting for your other device").font(.subheadline).foregroundStyle(.secondary)
                 }
             }

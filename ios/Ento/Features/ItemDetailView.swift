@@ -58,7 +58,7 @@ struct ItemDetailView: View {
                                 Text(item.minLevel.map(Fmt.number) ?? "—").font(.system(size: 28, weight: .bold)).monospacedDigit()
                                 Spacer()
                                 Image(systemName: alerts.isEmpty ? "bell" : "bell.badge.fill")
-                                    .foregroundStyle(alerts.isEmpty ? Color.secondary : Color.negative)
+                                    .foregroundStyle(alerts.isEmpty ? Color.secondary : Color.alarm)
                             }
                             Text(alerts.isEmpty ? "Set alert" : "\(alerts.count) alert\(alerts.count == 1 ? "" : "s")")
                                 .font(.footnote.weight(.medium)).foregroundStyle(Color.brandBlue)
@@ -181,7 +181,7 @@ struct ItemDetailView: View {
                         var copy = item; copy.flagged.toggle()
                         store.update { $0.save(copy) }
                     } label: {
-                        Image(systemName: item.flagged ? "flag.fill" : "flag").foregroundStyle(item.flagged ? Color.warning : Color.primary)
+                        Image(systemName: item.flagged ? "flag.fill" : "flag").foregroundStyle(item.flagged ? Color.caution : Color.primary)
                     }
                     .accessibilityLabel(item.flagged ? "Remove flag" : "Flag item")
                     Menu {

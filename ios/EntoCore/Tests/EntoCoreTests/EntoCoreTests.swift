@@ -501,24 +501,39 @@ final class EntoCoreTests: XCTestCase {
         XCTAssertEqual(Fmt.signed(-2), "− 2")
     }
 
-    func testSampleInventoryIsConsistent() {
-        let d = SampleData.make(actor: me, now: t0)
-        XCTAssertEqual(d.all(Item.self).count, 14)
-        XCTAssertEqual(d.folderTree().first { $0.value.name == "Shelf C1" }?.depth, 3)
-        XCTAssertEqual(d.listTree().filter { $0.depth == 1 }.count, 4)
-        XCTAssertEqual(Set(d.all(Item.self).map(\.code)).count, 14, "internal IDs are unique")
-        for item in d.all(Item.self) {
-            XCTAssertGreaterThanOrEqual(d.quantity(of: item.id), 0, item.name)
-            let h = d.history(of: item.id)
-            XCTAssertEqual(h.end, d.quantity(of: item.id), accuracy: 0.0001)
-            XCTAssertEqual(h.start + h.increase - h.decrease, h.end, accuracy: 0.0001)
+    func testSampleInventoriesAreConsistent() {
+        for kind in SampleData.Kind.allCases {
+            let d = SampleData.make(kind, actor: me, now: t0)
+            let items = d.all(Item.self)
+            XCTAssertEqual(items.count, 14, kind.rawValue)
+            XCTAssertEqual(d.folderTree().map(\.depth).max(), kind == .cafe ? 2 : 2, kind.rawValue)
+            XCTAssertGreaterThanOrEqual(d.listTree().filter { $0.depth == 1 }.count, 2, kind.rawValue)
+            XCTAssertEqual(Set(items.map(\.code)).count, 14, "internal IDs are unique")
+            XCTAssertEqual(Set(items.map(\.sku)).count, 14, "SKUs are unique")
+            XCTAssertEqual(d.all(StockTransaction.self).filter { $0.type != .stockIn || $0.reason != "Opening stock" }.count, 8,
+                           "every example movement was valid: \(kind.rawValue)")
+            for item in items {
+                XCTAssertGreaterThanOrEqual(d.quantity(of: item.id), 0, item.name)
+                let h = d.history(of: item.id)
+                XCTAssertEqual(h.end, d.quantity(of: item.id), accuracy: 0.0001)
+                XCTAssertEqual(h.start + h.increase - h.decrease, h.end, accuracy: 0.0001)
+            }
+            let totals = d.totals()
+            XCTAssertGreaterThan(totals.value, 0)
+            XCTAssertGreaterThan(totals.lowStock, 0)
+            XCTAssertEqual(totals.outOfStock, 1)
+            XCTAssertFalse(d.triggeredAlerts(for: me.id, role: .owner).isEmpty)
+            XCTAssertEqual(d.dueReminders(for: me.id, role: .owner, now: t0).count, 1)
+            XCTAssertEqual(d.all(Workflow.self).count, 3)
+            XCTAssertEqual(d.pendingRecords(limit: 10_000).count, d.dirty.count)
         }
-        let totals = d.totals()
-        XCTAssertGreaterThan(totals.value, 0)
-        XCTAssertGreaterThan(totals.lowStock, 0)
-        XCTAssertEqual(totals.outOfStock, 1)
-        XCTAssertFalse(d.triggeredAlerts(for: me.id, role: .owner).isEmpty)
-        XCTAssertEqual(d.dueReminders(for: me.id, role: .owner, now: t0).count, 1)
-        XCTAssertEqual(d.pendingRecords(limit: 10_000).count, d.dirty.count)
+    }
+
+    func testCafeAndBarSamplesDoNotShareStock() {
+        let cafe = Set(SampleData.make(.cafe, actor: me, now: t0).all(Item.self).map(\.name))
+        let bar = Set(SampleData.make(.bar, actor: me, now: t0).all(Item.self).map(\.name))
+        XCTAssertTrue(cafe.isDisjoint(with: bar))
+        XCTAssertTrue(cafe.contains { $0.contains("Espresso Beans") })
+        XCTAssertTrue(bar.contains { $0.contains("Bourbon") })
     }
 }

@@ -14,6 +14,15 @@ extension Color {
     static let positive = Color(hex: "22B573")
     static let negative = Color(hex: "E5484D")
     static let warning = Color(hex: "F5A524")
+    /// Amber that stays readable as text in light and dark mode. Used only for "running low".
+    static let caution = Color(uiColor: UIColor { $0.userInterfaceStyle == .dark
+        ? UIColor(red: 0.96, green: 0.71, blue: 0.27, alpha: 1) : UIColor(red: 0.54, green: 0.33, blue: 0.0, alpha: 1) })
+    /// Red that stays readable as text in light and dark mode. Used only for "out of stock" and removals.
+    static let alarm = Color(uiColor: UIColor { $0.userInterfaceStyle == .dark
+        ? UIColor(red: 1.0, green: 0.45, blue: 0.42, alpha: 1) : UIColor(red: 0.71, green: 0.14, blue: 0.09, alpha: 1) })
+    /// Green that stays readable as text in light and dark mode. Used only for stock coming in.
+    static let gain = Color(uiColor: UIColor { $0.userInterfaceStyle == .dark
+        ? UIColor(red: 0.30, green: 0.80, blue: 0.52, alpha: 1) : UIColor(red: 0.08, green: 0.50, blue: 0.24, alpha: 1) })
     /// Hairline around cards, as in the reference designs.
     static let cardStroke = Color(uiColor: .separator).opacity(0.45)
     static let cardFill = Color(uiColor: .secondarySystemBackground).opacity(0.45)
@@ -35,10 +44,9 @@ enum Radius {
 extension StockLevel {
     var color: Color {
         switch self {
-        case .ok: return .positive
-        case .nearLow: return .warning
-        case .low: return Color(hex: "F97316")
-        case .out: return .negative
+        case .ok: return .secondary
+        case .nearLow, .low: return .caution
+        case .out: return .alarm
         }
     }
 }
@@ -53,15 +61,8 @@ extension TransactionType {
         case .stockCount: return "checkmark"
         }
     }
-    var color: Color {
-        switch self {
-        case .stockIn: return .positive
-        case .stockOut: return Color(uiColor: .systemGray)
-        case .move: return Color(hex: "22B8D6")
-        case .adjustment: return .warning
-        case .stockCount: return .brandBlue
-        }
-    }
+    /// Icons are neutral: colour is kept for status, not decoration.
+    var color: Color? { nil }
 }
 
 extension WorkflowKind {
@@ -75,14 +76,16 @@ extension WorkflowKind {
         case .move: return "arrow.left.arrow.right"
         }
     }
-    var color: Color {
+    var color: Color? { nil }
+    /// One line saying what the workflow is for.
+    var summary: String {
         switch self {
-        case .pickList: return Color(hex: "5B5BF0")
-        case .restockList: return Color(hex: "F5B301")
-        case .stockCount: return .brandBlue
-        case .stockIn: return .positive
-        case .stockOut: return Color(uiColor: .systemGray)
-        case .move: return Color(hex: "22B8D6")
+        case .pickList: return "Collect items for an order or event"
+        case .restockList: return "Refill a location from storage"
+        case .stockCount: return "Count what is on the shelf"
+        case .stockIn: return "Receive a delivery"
+        case .stockOut: return "Record items used or sold"
+        case .move: return "Move items between locations"
         }
     }
 }
@@ -98,16 +101,7 @@ extension FieldType {
         case .notes: return "note.text"
         }
     }
-    var color: Color {
-        switch self {
-        case .text: return .brandBlue
-        case .number: return Color(hex: "22B8A7")
-        case .amount: return .positive
-        case .barcode: return Color(uiColor: .label)
-        case .list: return Color(hex: "C026D3")
-        case .notes: return .warning
-        }
-    }
+    var color: Color? { nil }
 }
 
 // MARK: - Modifiers
@@ -134,6 +128,37 @@ extension View {
     }
 }
 
+/// The screen's main action as a full-width button at the bottom, within thumb reach.
+struct BottomActionBar: View {
+    var title: String
+    var symbol: String
+    var isEnabled = true
+    var action: () -> Void
+    var body: some View {
+        Button(action: action) {
+            Label(title, systemImage: symbol)
+        }
+        .buttonStyle(PrimaryButtonStyle())
+        .disabled(!isEnabled)
+        .padding(.horizontal, 20)
+        .padding(.top, 10)
+        .padding(.bottom, 10)
+        .frame(maxWidth: 560)
+        .frame(maxWidth: .infinity)
+        .background(.bar)
+    }
+}
+
+extension View {
+    /// Pins the main action above the tab bar instead of a small button in the top corner.
+    func bottomAction(_ title: String, systemImage: String = "plus", isVisible: Bool = true, isEnabled: Bool = true,
+                      action: @escaping () -> Void) -> some View {
+        safeAreaInset(edge: .bottom, spacing: 0) {
+            if isVisible { BottomActionBar(title: title, symbol: systemImage, isEnabled: isEnabled, action: action) }
+        }
+    }
+}
+
 struct PrimaryButtonStyle: ButtonStyle {
     var color: Color = .brandBlue
     @Environment(\.isEnabled) private var isEnabled
@@ -141,7 +166,7 @@ struct PrimaryButtonStyle: ButtonStyle {
         configuration.label
             .font(.headline)
             .foregroundStyle(.white)
-            .frame(maxWidth: .infinity, minHeight: 52)
+            .frame(maxWidth: .infinity, minHeight: 54)
             .background(color.opacity(isEnabled ? (configuration.isPressed ? 0.8 : 1) : 0.35),
                         in: RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
     }

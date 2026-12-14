@@ -63,7 +63,7 @@ struct ItemEditor: View {
                     LabeledContent("Internal ID", value: draft.code)
                 } header: { Text("Identification") } footer: {
                     if !draft.upc.isEmpty, draft.upc.allSatisfy(\.isNumber), !Barcodes.isValidGTIN(draft.upc) {
-                        Text("This UPC/GTIN has an invalid check digit. You can still save it.").foregroundStyle(Color.warning)
+                        Text("This UPC/GTIN has an invalid check digit. You can still save it.").foregroundStyle(Color.caution)
                     }
                 }
                 Section {
@@ -109,10 +109,9 @@ struct ItemEditor: View {
             .scrollDismissesKeyboard(.interactively)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Save", action: save).disabled(draft.name.trimmingCharacters(in: .whitespaces).isEmpty)
-                }
             }
+            .bottomAction(isNew ? "Save Item" : "Save Changes", systemImage: "checkmark",
+                          isEnabled: !draft.name.trimmingCharacters(in: .whitespaces).isEmpty, action: save)
             .onAppear(perform: load)
             .onChange(of: pickerItems) { _, items in importPhotos(items) }
             .fullScreenCover(isPresented: $showCamera) {

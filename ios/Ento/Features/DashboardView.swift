@@ -16,30 +16,31 @@ struct DashboardView: View {
 
                 LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
                     NavigationLink(value: Route.section(.items)) {
-                        StatTile(title: "Items", value: Fmt.number(Double(totals.items)), symbol: "shippingbox.fill", color: .brandBlue)
+                        StatTile(title: "Items", value: Fmt.number(Double(totals.items)), symbol: "shippingbox", color: nil)
                     }
                     NavigationLink(value: Route.section(.items)) {
-                        StatTile(title: "Total Units", value: Fmt.number(totals.units), symbol: "square.stack.3d.up.fill", color: .brandPurple)
+                        StatTile(title: "Total Units", value: Fmt.number(totals.units), symbol: "square.stack.3d.up", color: nil)
                     }
                     NavigationLink(value: Route.section(.reports)) {
-                        StatTile(title: "Total Value", value: Fmt.money(totals.value, currency: store.currency), symbol: "banknote.fill", color: .positive)
+                        StatTile(title: "Total Value", value: Fmt.money(totals.value, currency: store.currency), symbol: "banknote", color: nil)
                     }
                     NavigationLink(value: Route.items(.lowStock)) {
                         StatTile(title: "Low Stock", value: "\(totals.lowStock + totals.outOfStock)", symbol: "exclamationmark.triangle.fill",
-                                 color: totals.lowStock + totals.outOfStock > 0 ? .warning : Color(uiColor: .systemGray))
+                                 color: totals.lowStock + totals.outOfStock > 0 ? Color.caution : nil)
                     }
                 }
                 .buttonStyle(.plain)
 
                 HStack(spacing: 12) {
-                    QuickAction(title: "Scan", symbol: "barcode.viewfinder") { showScanner = true }
-                    if store.can.canEdit {
-                        QuickAction(title: "Add Item", symbol: "plus") { newItemCode = ""; showNewItem = true }
-                    }
                     NavigationLink(value: Route.section(.workflows)) {
                         QuickActionLabel(title: "Workflows", symbol: "arrow.triangle.2.circlepath")
                     }
                     .buttonStyle(.plain)
+                    if store.can.canEdit {
+                        QuickAction(title: "Add Item", symbol: "plus") { newItemCode = ""; showNewItem = true }
+                    }
+                    // The most used action sits under the right thumb and is the only filled one.
+                    QuickAction(title: "Scan", symbol: "barcode.viewfinder", prominent: true) { showScanner = true }
                 }
 
                 let alerts = store.triggeredAlerts
@@ -49,13 +50,13 @@ struct DashboardView: View {
                         sectionHeader("Needs Attention", route: .section(.alerts))
                         ForEach(alerts.prefix(3)) { alert in
                             NavigationLink(value: Route.item(alert.item.id)) {
-                                AttentionRow(symbol: "bell.fill", color: alert.alert.condition == .outOfStock ? .negative : .warning,
+                                AttentionRow(symbol: "bell.fill", color: alert.alert.condition == .outOfStock ? Color.alarm : Color.caution,
                                              title: alert.message, subtitle: alert.alert.condition.title)
                             }
                             .buttonStyle(.plain)
                         }
                         ForEach(reminders.prefix(3)) { reminder in
-                            AttentionRow(symbol: "calendar", color: .brandBlue, title: reminder.title,
+                            AttentionRow(symbol: "calendar", color: nil, title: reminder.title,
                                          subtitle: "\(reminder.kind.title) · due \(reminder.dueDate.formatted(date: .abbreviated, time: .omitted))")
                         }
                     }
@@ -119,7 +120,7 @@ struct StatTile: View {
     var title: String
     var value: String
     var symbol: String
-    var color: Color
+    var color: Color?
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             IconTile(symbol: symbol, color: color, size: 32)
@@ -128,7 +129,7 @@ struct StatTile: View {
                 .monospacedDigit()
                 .minimumScaleFactor(0.6)
                 .lineLimit(1)
-                .foregroundStyle(.primary)
+                .foregroundStyle(color ?? Color.primary)
             Text(title).font(.subheadline).foregroundStyle(.secondary)
         }
         .card(padding: 16)
@@ -139,29 +140,33 @@ struct StatTile: View {
 struct QuickActionLabel: View {
     var title: String
     var symbol: String
+    var prominent = false
     var body: some View {
         VStack(spacing: 8) {
-            Image(systemName: symbol).font(.title3.weight(.semibold)).foregroundStyle(Color.brandBlue)
-            Text(title).font(.footnote.weight(.medium)).foregroundStyle(.primary).lineLimit(1).minimumScaleFactor(0.8)
+            Image(systemName: symbol).font(.title3.weight(.semibold))
+            Text(title).font(.footnote.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.8)
         }
-        .frame(maxWidth: .infinity, minHeight: 72)
-        .background(Color.brandBlue.opacity(0.08), in: RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
+        .foregroundStyle(prominent ? Color.white : Color.primary)
+        .frame(maxWidth: .infinity, minHeight: 76)
+        .background(prominent ? Color.brandBlue : Color.fieldFill, in: RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
+        .contentShape(Rectangle())
     }
 }
 
 struct QuickAction: View {
     var title: String
     var symbol: String
+    var prominent = false
     var action: () -> Void
     var body: some View {
-        Button(action: action) { QuickActionLabel(title: title, symbol: symbol) }
+        Button(action: action) { QuickActionLabel(title: title, symbol: symbol, prominent: prominent) }
             .buttonStyle(.plain)
     }
 }
 
 struct AttentionRow: View {
     var symbol: String
-    var color: Color
+    var color: Color?
     var title: String
     var subtitle: String
     var body: some View {

@@ -152,13 +152,8 @@ struct LabelsView: View {
             .padding(.bottom, 24)
         }
         .screen()
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                if store.can.canConfigure {
-                    Button { editing = TemplateDraft(template: LabelTemplate(name: "", widthMM: 50, heightMM: 30), isNew: true) } label: { Image(systemName: "plus") }
-                        .accessibilityLabel("New template")
-                }
-            }
+        .bottomAction("New Template", isVisible: store.can.canConfigure) {
+            editing = TemplateDraft(template: LabelTemplate(name: "", widthMM: 50, heightMM: 30), isNew: true)
         }
         .tint(.primary)
         .sheet(item: $editing) { TemplateEditor(draft: $0, sample: sample).tint(.brandBlue) }

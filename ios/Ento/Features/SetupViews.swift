@@ -42,13 +42,7 @@ struct TagsView: View {
             .padding(.bottom, 24)
         }
         .screen()
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                if store.can.canEdit {
-                    Button { editing = TagDraft(tag: Tag(name: ""), isNew: true) } label: { Image(systemName: "plus") }.accessibilityLabel("New tag")
-                }
-            }
-        }
+        .bottomAction("New Tag", isVisible: store.can.canEdit) { editing = TagDraft(tag: Tag(name: ""), isNew: true) }
         .tint(.primary)
         .sheet(item: $editing) { TagEditor(draft: $0).tint(.brandBlue) }
     }
@@ -116,7 +110,7 @@ struct CustomFieldsView: View {
                     .padding(.bottom, 14)
                 if !store.can.canConfigure {
                     Text("Only owners and admins can change system-wide fields.")
-                        .font(.footnote).foregroundStyle(Color.warning).padding(.bottom, 10)
+                        .font(.footnote).foregroundStyle(Color.caution).padding(.bottom, 10)
                 }
                 VStack(spacing: 0) {
                     builtIn("Brand", .text); builtIn("Price", .amount); builtIn("Cost", .amount)
@@ -134,15 +128,8 @@ struct CustomFieldsView: View {
             .padding(.bottom, 24)
         }
         .screen()
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                if store.can.canConfigure {
-                    Button {
-                        editing = FieldDraft(field: CustomField(name: "", type: .text, sortIndex: fields.count), isNew: true)
-                    } label: { Image(systemName: "plus") }
-                    .accessibilityLabel("New custom field")
-                }
-            }
+        .bottomAction("New Custom Field", isVisible: store.can.canConfigure) {
+            editing = FieldDraft(field: CustomField(name: "", type: .text, sortIndex: fields.count), isNew: true)
         }
         .tint(.primary)
         .sheet(item: $editing) { FieldEditor(draft: $0).tint(.brandBlue) }
@@ -294,13 +281,13 @@ struct TeamView: View {
                 ForEach(store.activeMembers) { member in
                     Button { if member.id != store.me.id && store.can.canManageTeam { selected = member } } label: {
                         HStack(spacing: 14) {
-                            Text(initials(member.name))
-                                .font(.subheadline.weight(.semibold))
-                                .foregroundStyle(.white)
-                                .frame(width: 40, height: 40)
-                                .background(Color(hex: Palette.choices[abs(member.id.hashValue) % Palette.choices.count]), in: Circle())
+                            MemberAvatar(id: member.id, name: member.name, size: 44)
                             VStack(alignment: .leading, spacing: 1) {
-                                Text(member.name + (member.id == store.me.id ? " (You)" : "")).font(.body.weight(.medium)).foregroundStyle(.primary)
+                                HStack(spacing: 4) {
+                                    MemberName(id: member.id, name: member.name)
+                                    if member.id == store.me.id { Text("(You)").foregroundStyle(.secondary) }
+                                }
+                                .font(.body)
                                 Text(member.role.title).font(.footnote).foregroundStyle(.secondary)
                             }
                             Spacer()
@@ -308,7 +295,7 @@ struct TeamView: View {
                                 Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
                             }
                         }
-                        .frame(minHeight: 52)
+                        .frame(minHeight: 64)
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
@@ -341,11 +328,6 @@ struct TeamView: View {
         .screen()
         .refreshable { await store.sync() }
         .sheet(item: $selected) { MemberSheet(member: $0).tint(.brandBlue) }
-    }
-
-    private func initials(_ name: String) -> String {
-        let parts = name.split(separator: " ").prefix(2).compactMap(\.first)
-        return parts.isEmpty ? "?" : String(parts).uppercased()
     }
 
     private func roleLine(_ role: String, _ text: String) -> some View {
@@ -420,12 +402,19 @@ struct ActivityView: View {
                     EmptyState(symbol: "list.bullet.rectangle", title: "No Activity Yet", message: "Edits, workflow completions and team changes are logged here. Stock movement is under Transactions.")
                 }
                 ForEach(entries.prefix(400)) { entry in
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(entry.action).font(.body)
-                        Text("\(entry.userName) · \(entry.date.formatted(date: .abbreviated, time: .shortened))")
-                            .font(.footnote).foregroundStyle(.secondary)
+                    HStack(alignment: .top, spacing: 12) {
+                        MemberAvatar(id: entry.userID, name: entry.userName)
+                        VStack(alignment: .leading, spacing: 3) {
+                            HStack(alignment: .firstTextBaseline) {
+                                MemberName(id: entry.userID, name: entry.userName).font(.subheadline)
+                                Spacer(minLength: 8)
+                                Text(entry.date.formatted(date: .abbreviated, time: .shortened))
+                                    .font(.footnote).foregroundStyle(.secondary)
+                            }
+                            Text(entry.action).font(.subheadline).foregroundStyle(.primary)
+                        }
                     }
-                    .padding(.vertical, 10)
+                    .padding(.vertical, 12)
                     Divider()
                 }
             }
@@ -511,7 +500,7 @@ struct SettingsView: View {
             }
             Section {
                 if store.can.canEdit {
-                    Button("Add Sample Inventory") { confirmSample = true }
+                    Button("Add a Test Inventory") { confirmSample = true }
                 }
                 if store.isConnected {
                     Button("Leave Shared Inventory", role: .destructive) { confirmLeave = true }
@@ -528,12 +517,14 @@ struct SettingsView: View {
             name = store.profile.name; inventoryName = store.profile.teamName; company = store.data.settings.companyName
         }
         .onDisappear { saveName(); saveInventoryName(); saveCompany() }
-        .confirmationDialog("Add the sample coffee and bar inventory?", isPresented: $confirmSample, titleVisibility: .visible) {
-            Button("Add Sample Items") {
-                let sample = SampleData.make(actor: store.me)
-                store.update { $0.merge(sample.pendingRecords(limit: 100_000)); $0.markAllDirty() }
+        .confirmationDialog("Add a test inventory?", isPresented: $confirmSample, titleVisibility: .visible) {
+            ForEach(SampleData.Kind.allCases, id: \.self) { kind in
+                Button("Add \(kind.title) Items") {
+                    let sample = SampleData.make(kind, actor: store.me)
+                    store.update { $0.merge(sample.pendingRecords(limit: 100_000)); $0.markAllDirty() }
+                }
             }
-        } message: { Text("Adds 14 example items with folders, lists, tags and history alongside what you have.") }
+        } message: { Text("Adds 14 example café or bar items with folders, lists, tags and history alongside what you have.") }
         .confirmationDialog("Leave this shared inventory?", isPresented: $confirmLeave, titleVisibility: .visible) {
             Button("Leave", role: .destructive) { Task { _ = await store.leaveInventory() } }
         } message: { Text("Your copy stays on this device but stops syncing.") }

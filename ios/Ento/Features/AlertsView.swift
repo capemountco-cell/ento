@@ -21,7 +21,7 @@ struct AlertsView: View {
                     SectionLabel(text: "Needs Attention")
                     ForEach(triggered) { alert in
                         NavigationLink(value: Route.item(alert.item.id)) {
-                            AttentionRow(symbol: "bell.fill", color: alert.alert.condition == .outOfStock ? .negative : .warning,
+                            AttentionRow(symbol: "bell.fill", color: alert.alert.condition == .outOfStock ? Color.alarm : Color.caution,
                                          title: alert.message, subtitle: alert.alert.condition.title)
                         }
                         .buttonStyle(.plain)
@@ -52,7 +52,7 @@ struct AlertsView: View {
                                         .font(.footnote).foregroundStyle(.secondary).lineLimit(2).multilineTextAlignment(.leading)
                                 }
                                 Spacer()
-                                if store.data.isTriggered(rule) { Image(systemName: "bell.badge.fill").foregroundStyle(Color.negative) }
+                                if store.data.isTriggered(rule) { Image(systemName: "bell.badge.fill").foregroundStyle(Color.alarm) }
                             }
                             .card(padding: 12)
                         }
@@ -109,7 +109,7 @@ struct ReminderRow: View {
             } label: {
                 Image(systemName: reminder.done ? "checkmark.circle.fill" : "circle")
                     .font(.title2)
-                    .foregroundStyle(reminder.done ? Color.positive : Color(uiColor: .tertiaryLabel))
+                    .foregroundStyle(reminder.done ? Color.gain : Color(uiColor: .tertiaryLabel))
                     .frame(width: 44, height: 44)
             }
             .buttonStyle(.plain)
@@ -120,7 +120,7 @@ struct ReminderRow: View {
                 Text([reminder.kind.title, store.data.items[reminder.itemID ?? ""]?.name].compactMap { $0 }.joined(separator: " · "))
                     .font(.footnote).foregroundStyle(.secondary).lineLimit(1)
                 Text(reminder.dueDate.formatted(date: .abbreviated, time: .shortened))
-                    .font(.footnote.weight(.medium)).foregroundStyle(overdue ? Color.negative : Color.brandBlue)
+                    .font(.footnote.weight(.medium)).foregroundStyle(overdue ? Color.alarm : Color.brandBlue)
             }
             Spacer(minLength: 0)
         }

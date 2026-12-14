@@ -23,9 +23,9 @@ struct TransactionRow: View {
                     Spacer()
                     Group {
                         switch txn.type {
-                        case .move: Text("⇄ \(Fmt.number(txn.quantity))").foregroundStyle(Color(hex: "22B8D6"))
+                        case .move: Text("⇄ \(Fmt.number(txn.quantity))").foregroundStyle(.secondary)
                         case .stockCount where net == 0: Text("= \(Fmt.number(txn.counted ?? 0))").foregroundStyle(.secondary)
-                        default: Text(Fmt.signed(net)).foregroundStyle(net >= 0 ? Color.positive : Color.secondary)
+                        default: Text(Fmt.signed(net)).foregroundStyle(net >= 0 ? Color.gain : Color.alarm)
                         }
                     }
                     .font(.body.weight(.semibold))
@@ -35,7 +35,11 @@ struct TransactionRow: View {
                 if showsItem {
                     Text(store.data.items[txn.itemID]?.name ?? "Deleted item").font(.body)
                 }
-                Text(detail).font(.subheadline).foregroundStyle(.secondary)
+                HStack(spacing: 4) {
+                    MemberName(id: txn.userID, name: txn.userName)
+                    Text("· \(place)").foregroundStyle(.secondary).lineLimit(2)
+                }
+                .font(.subheadline)
                 if !txn.reason.isEmpty || !txn.note.isEmpty {
                     Text([txn.reason, txn.note].filter { !$0.isEmpty }.joined(separator: " · "))
                         .font(.footnote).foregroundStyle(.tertiary)
@@ -47,14 +51,12 @@ struct TransactionRow: View {
         .accessibilityElement(children: .combine)
     }
 
-    private var detail: String {
-        let place: String
+    private var place: String {
         switch txn.type {
-        case .move: place = "\(store.data.path(ofFolder: txn.fromFolderID)) → \(store.data.path(ofFolder: txn.toFolderID))"
-        case .stockOut: place = store.data.path(ofFolder: txn.fromFolderID)
-        default: place = store.data.path(ofFolder: txn.toFolderID)
+        case .move: return "\(store.data.path(ofFolder: txn.fromFolderID)) → \(store.data.path(ofFolder: txn.toFolderID))"
+        case .stockOut: return store.data.path(ofFolder: txn.fromFolderID)
+        default: return store.data.path(ofFolder: txn.toFolderID)
         }
-        return "\(txn.userName) · \(place)"
     }
 }
 

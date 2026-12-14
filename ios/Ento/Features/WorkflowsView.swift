@@ -6,19 +6,25 @@ struct WorkflowsView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 4) {
+            VStack(alignment: .leading, spacing: 10) {
                 ScreenHeader(title: "Workflows", subtitle: "Guided, repeatable stock tasks")
-                    .padding(.bottom, 12)
+                    .padding(.bottom, 8)
                 ForEach(WorkflowKind.allCases, id: \.self) { kind in
                     NavigationLink(value: Route.workflowKind(kind)) {
                         HStack(spacing: 14) {
-                            IconTile(symbol: kind.symbol, color: kind.color)
-                            Text(kind.title).font(.body.weight(.medium)).foregroundStyle(.primary)
-                            Spacer()
+                            IconTile(symbol: kind.symbol, color: kind.color, size: 36)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(kind.title).font(.body.weight(.semibold)).foregroundStyle(.primary)
+                                Text(kind.summary).font(.footnote).foregroundStyle(.secondary).lineLimit(1)
+                            }
+                            Spacer(minLength: 8)
                             CountPill(count: store.data.workflows(of: kind, open: true).count)
+                            Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
                         }
-                        .frame(minHeight: 48)
+                        .frame(minHeight: 44)
+                        .card(padding: 12)
                         .contentShape(Rectangle())
+                        .accessibilityElement(children: .combine)
                     }
                     .buttonStyle(.plain)
                 }
@@ -40,13 +46,14 @@ struct WorkflowRow: View {
                 Text(workflow.name).font(.body.weight(.medium)).foregroundStyle(.primary).lineLimit(1)
                 Text("\(workflow.kind.singular) · \(workflow.doneCount) of \(workflow.lines.count) done")
                     .font(.footnote).foregroundStyle(.secondary)
-                ProgressView(value: workflow.progress).tint(workflow.isCompleted ? .positive : .brandBlue)
+                ProgressView(value: workflow.progress).tint(workflow.isCompleted ? Color.gain : Color.brandBlue)
             }
-            if workflow.isCompleted {
-                Image(systemName: "checkmark.circle.fill").foregroundStyle(Color.positive)
-            }
+            Image(systemName: workflow.isCompleted ? "checkmark.circle.fill" : "chevron.right")
+                .font(workflow.isCompleted ? .body : .footnote.weight(.semibold))
+                .foregroundStyle(workflow.isCompleted ? AnyShapeStyle(Color.gain) : AnyShapeStyle(.tertiary))
         }
-        .card(padding: 12)
+        .frame(minHeight: 52)
+        .card(padding: 14)
     }
 }
 
@@ -84,13 +91,7 @@ struct WorkflowKindView: View {
             .padding(.bottom, 24)
         }
         .screen()
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                if store.can.canEdit {
-                    Button { showEditor = true } label: { Image(systemName: "plus") }.accessibilityLabel("New \(kind.singular)")
-                }
-            }
-        }
+        .bottomAction("New \(kind.singular)", isVisible: store.can.canEdit) { showEditor = true }
         .tint(.primary)
         .sheet(isPresented: $showEditor) {
             WorkflowEditor(kind: kind) { navigator.push(.workflow($0.id)) }.tint(.brandBlue)
@@ -226,13 +227,13 @@ struct WorkflowDetailView: View {
                     HStack {
                         Text(workflow.isCompleted ? "Completed" : "\(workflow.doneCount) of \(workflow.lines.count) done")
                             .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(workflow.isCompleted ? Color.positive : Color.primary)
+                            .foregroundStyle(workflow.isCompleted ? Color.gain : Color.primary)
                         Spacer()
                         if let completed = workflow.completedAt {
                             Text(completed.formatted(date: .abbreviated, time: .shortened)).font(.footnote).foregroundStyle(.secondary)
                         }
                     }
-                    ProgressView(value: workflow.progress).tint(workflow.isCompleted ? .positive : .brandBlue)
+                    ProgressView(value: workflow.progress).tint(workflow.isCompleted ? Color.gain : Color.brandBlue)
                     if !workflow.note.isEmpty { Text(workflow.note).font(.footnote).foregroundStyle(.secondary) }
                 }
                 .card()
@@ -336,7 +337,7 @@ struct WorkflowDetailView: View {
         return HStack(spacing: 12) {
             Image(systemName: line.isDone ? "checkmark.circle.fill" : "circle")
                 .font(.title2)
-                .foregroundStyle(line.isDone ? Color.positive : Color(uiColor: .tertiaryLabel))
+                .foregroundStyle(line.isDone ? Color.gain : Color(uiColor: .tertiaryLabel))
             if let item { ItemThumbnail(item: item, size: 44, cornerRadius: 9) }
             VStack(alignment: .leading, spacing: 2) {
                 Text(item?.name ?? "Deleted item").font(.body.weight(.medium)).foregroundStyle(.primary).lineLimit(2).multilineTextAlignment(.leading)
