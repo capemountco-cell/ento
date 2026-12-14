@@ -1,0 +1,102 @@
+name: Ento iOS
+
+on:
+  push:
+    branches: ["claude/**"]
+    paths: ["ios/**", ".github/workflows/ios.yml"]
+  workflow_dispatch:
+
+concurrency:
+  group: ento-ios-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Test, build .ipa and .dmg
+    runs-on: macos-15-intel
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: ios
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Select newest stable Xcode
+        run: |
+          XCODE=$(ls -d /Applications/Xcode_*.app | grep -viE 'beta|release_candidate|_rc' | sort -V | tail -1)
+          echo "Using $XCODE"
+          sudo xcode-select -s "$XCODE"
+          xcodebuild -version
+          swift --version
+
+      - name: Unit tests (EntoCore)
+        working-directory: ios/EntoCore
+        run: swift test 2>&1 | tee ../test.log; exit ${PIPESTATUS[0]}
+
+      - name: Generate Xcode project
+        run: |
+          which xcodegen || brew install xcodegen
+          xcodegen generate
+
+      - name: Build unsigned iOS app
+        run: |
+          set -o pipefail
+          xcodebuild -project Ento.xcodeproj -scheme Ento -configuration Release \
+            -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build/ios \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            build 2>&1 | tee build-ios.log | grep -E "error|warning: unre|BUILD|\*\*" || true
+          test -d build/ios/Build/Products/Release-iphoneos/Ento.app
+
+      - name: Package .ipa
+        run: |
+          rm -rf Payload && mkdir Payload
+          cp -R build/ios/Build/Products/Release-iphoneos/Ento.app Payload/
+          zip -qry Ento.ipa Payload
+          ls -lh Ento.ipa
+
+      - name: Build Mac app (Catalyst, ad-hoc signed)
+        run: |
+          set -o pipefail
+          xcodebuild -project Ento.xcodeproj -scheme Ento -configuration Release \
+            -destination 'platform=macOS,variant=Mac Catalyst' -derivedDataPath build/mac \
+            CODE_SIGN_IDENTITY="-" CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM="" ONLY_ACTIVE_ARCH=NO \
+            build 2>&1 | tee build-mac.log | grep -E "error|BUILD|\*\*" || true
+          test -d build/mac/Build/Products/Release-maccatalyst/Ento.app
+
+      - name: Package .dmg
+        run: |
+          rm -rf dmgroot && mkdir dmgroot
+          cp -R build/mac/Build/Products/Release-maccatalyst/Ento.app dmgroot/
+          codesign --force --deep --sign - dmgroot/Ento.app
+          codesign --verify --deep --strict dmgroot/Ento.app
+          ln -s /Applications dmgroot/Applications
+          hdiutil create -volname Ento -srcfolder dmgroot -ov -format UDZO Ento.dmg
+          ls -lh Ento.dmg
+
+      - name: Upload .ipa
+        uses: actions/upload-artifact@v4
+        with:
+          name: Ento-ipa
+          path: ios/Ento.ipa
+          if-no-files-found: error
+
+      - name: Upload .dmg
+        uses: actions/upload-artifact@v4
+        with:
+          name: Ento-dmg
+          path: ios/Ento.dmg
+          if-no-files-found: error
+
+      - name: Upload logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-logs
+          path: |
+            ios/test.log
+            ios/build-ios.log
+            ios/build-mac.log
+          if-no-files-found: ignore

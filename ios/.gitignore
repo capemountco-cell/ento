@@ -1,0 +1,11 @@
+.build/
+build/
+*.xcodeproj
+Payload/
+dmgroot/
+*.ipa
+*.dmg
+*.log
+Ento/Info.plist
+DerivedData/
+.swiftpm/
