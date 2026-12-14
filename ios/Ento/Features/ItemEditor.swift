@@ -43,7 +43,7 @@ struct ItemEditor: View {
                     TextField("Description", text: $draft.details, axis: .vertical).lineLimit(1...5)
                     TextField("Brand", text: $draft.brand)
                     HStack {
-                        TextField("Type (e.g. Paint, Tools)", text: $draft.type)
+                        TextField("Type (e.g. Coffee, Spirits)", text: $draft.type)
                         let types = store.data.itemTypes
                         if !types.isEmpty {
                             Menu {

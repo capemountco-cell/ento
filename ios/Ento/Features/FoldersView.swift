@@ -42,7 +42,7 @@ struct FoldersView: View {
                 }
                 if rows.isEmpty {
                     EmptyState(symbol: "folder", title: "No Folders Yet",
-                               message: "Build your own structure, like Warehouse › Zone A › Bin A1.",
+                               message: "Build your own structure, like Back of House › Dry Storage › Shelf C1.",
                                actionTitle: store.can.canEdit ? "New Folder" : nil) { editing = FolderDraft(parentID: nil) }
                 }
             }

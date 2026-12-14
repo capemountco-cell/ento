@@ -504,7 +504,7 @@ final class EntoCoreTests: XCTestCase {
     func testSampleInventoryIsConsistent() {
         let d = SampleData.make(actor: me, now: t0)
         XCTAssertEqual(d.all(Item.self).count, 14)
-        XCTAssertEqual(d.folderTree().first { $0.value.name == "Bin A1" }?.depth, 3)
+        XCTAssertEqual(d.folderTree().first { $0.value.name == "Shelf C1" }?.depth, 3)
         XCTAssertEqual(d.listTree().filter { $0.depth == 1 }.count, 4)
         XCTAssertEqual(Set(d.all(Item.self).map(\.code)).count, 14, "internal IDs are unique")
         for item in d.all(Item.self) {

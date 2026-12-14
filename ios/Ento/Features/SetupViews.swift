@@ -20,7 +20,7 @@ struct TagsView: View {
                 ScreenHeader(title: "Tags", subtitle: "Flexible labels for organising and filtering")
                     .padding(.bottom, 8)
                 if tags.isEmpty {
-                    EmptyState(symbol: "tag", title: "No Tags Yet", message: "Add labels like Water-Based, Interior or Trim.",
+                    EmptyState(symbol: "tag", title: "No Tags Yet", message: "Add labels like Coffee, Spirits or Perishable.",
                                actionTitle: store.can.canEdit ? "New Tag" : nil) { editing = TagDraft(tag: Tag(name: ""), isNew: true) }
                 }
                 ForEach(tags) { tag in
@@ -526,7 +526,7 @@ struct SettingsView: View {
             name = store.profile.name; inventoryName = store.profile.teamName; company = store.data.settings.companyName
         }
         .onDisappear { saveName(); saveInventoryName(); saveCompany() }
-        .confirmationDialog("Add the sample painting-supplies inventory?", isPresented: $confirmSample, titleVisibility: .visible) {
+        .confirmationDialog("Add the sample coffee and bar inventory?", isPresented: $confirmSample, titleVisibility: .visible) {
             Button("Add Sample Items") {
                 let sample = SampleData.make(actor: store.me)
                 store.update { $0.merge(sample.pendingRecords(limit: 100_000)); $0.markAllDirty() }
