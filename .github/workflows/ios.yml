@@ -16,7 +16,7 @@ permissions:
 jobs:
   build:
     name: Test, build .ipa and .dmg
-    runs-on: macos-15
+    runs-on: macos-15-intel
     timeout-minutes: 45
     defaults:
       run:
@@ -62,7 +62,7 @@ jobs:
           set -o pipefail
           xcodebuild -project Ento.xcodeproj -scheme Ento -configuration Release \
             -destination 'platform=macOS,variant=Mac Catalyst' -derivedDataPath build/mac \
-            CODE_SIGN_IDENTITY="-" CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM="" \
+            CODE_SIGN_IDENTITY="-" CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM="" ONLY_ACTIVE_ARCH=NO \
             build 2>&1 | tee build-mac.log | grep -E "error|BUILD|\*\*" || true
           test -d build/mac/Build/Products/Release-maccatalyst/Ento.app
 
